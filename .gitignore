@@ -1,0 +1,7 @@
+node_modules/
+.env
+test-results/
+playwright-report/
+blob-report/
+.features-gen/
+structure-output/
