@@ -1,4 +1,4 @@
-# Tests E2E DateBook (Playwright + playwright-bdd)
+# Tests E2E application web PHP (Playwright + playwright-bdd)
 
 Tests de bout en bout de l'application web DateBook (PHP). Les scénarios sont écrits en Gherkin (français) et exécutés par Playwright via `playwright-bdd`.
 
