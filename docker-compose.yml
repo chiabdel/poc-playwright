@@ -1,0 +1,80 @@
+# Chaîne complète du POC : maquette DateBook + GitLab + runner.
+#   bash infra/poc-up.sh            démarre et provisionne tout
+#   bash infra/poc-run-pipeline.sh  lance le pipeline E2E et attend le résultat
+# Identifiants à définir dans .env (voir .env.example et README, section POC).
+name: poc-playwright
+
+x-provision-env: &provision-env
+  GITLAB_URL: http://gitlab:8929
+  POC_ADMIN_TOKEN: ${POC_ADMIN_TOKEN:?POC_ADMIN_TOKEN manquant dans .env}
+  PROJECT_NAME: poc-playwright
+  DATEBOOK_PASSWORD: ${MOCK_PASSWORD:?MOCK_PASSWORD manquant dans .env}
+  DOCKER_NETWORK: poc-net
+  DATEBOOK_PORT: ${DATEBOOK_PORT:-18090}
+
+services:
+  # Application cible des tests : maquette des écrans DateBook couverts.
+  datebook:
+    build: ./datebook-mock
+    image: poc/datebook-mock:latest
+    environment:
+      MOCK_USER: ${MOCK_USER:-poc}
+      MOCK_PASSWORD: ${MOCK_PASSWORD:?MOCK_PASSWORD manquant dans .env}
+    ports:
+      - "${DATEBOOK_PORT:-18090}:3000"
+    networks: [poc]
+    restart: unless-stopped
+
+  # Serveur GitLab (interface, API, dépôt). N'exécute aucun job.
+  gitlab:
+    build:
+      context: ./infra/gitlab
+      args:
+        GITLAB_VERSION: ${GITLAB_VERSION:-latest}
+    image: poc/gitlab-ce:latest
+    hostname: gitlab
+    environment:
+      GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD:?GITLAB_ROOT_PASSWORD manquant dans .env}
+    ports:
+      - "8929:8929"
+    shm_size: 256m
+    volumes:
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
+    networks: [poc]
+    restart: unless-stopped
+
+  # Runner : récupère les jobs et lance pour chacun un conteneur jetable
+  # (image Playwright) via le Docker de l'hôte, sur le réseau poc-net.
+  gitlab-runner:
+    image: gitlab/gitlab-runner:${RUNNER_VERSION:-latest}
+    volumes:
+      - runner-config:/etc/gitlab-runner
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on: [gitlab]
+    networks: [poc]
+    restart: unless-stopped
+
+  # Outil ponctuel (profil « tools ») : provisionnement et lancement de pipeline.
+  provisioner:
+    build: ./infra/provision
+    profiles: [tools]
+    environment:
+      <<: *provision-env
+      DATEBOOK_URL: ${DATEBOOK_URL_OVERRIDE:-}
+      DATEBOOK_USER: ${DATEBOOK_USER_OVERRIDE:-}
+    volumes:
+      - .:/src:ro
+      - runner-config:/runner-config
+    networks: [poc]
+
+networks:
+  poc:
+    name: poc-net
+
+volumes:
+  gitlab-config:
+  gitlab-logs:
+  gitlab-data:
+  runner-config:

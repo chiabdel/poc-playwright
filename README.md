@@ -14,6 +14,7 @@ Tests de bout en bout de l'application web DateBook (PHP). Les scénarios sont �
 9. [Lancer et déboguer](#9-lancer-et-déboguer)
 10. [Checklist avant de pousser](#10-checklist-avant-de-pousser)
 11. [Erreurs fréquentes](#11-erreurs-fréquentes)
+12. [Chaîne POC : maquette DateBook + GitLab + pipeline](#12-chaîne-poc--maquette-datebook--gitlab--pipeline)
 
 ---
 
@@ -298,3 +299,65 @@ Le rapport HTML contient trace, capture d'écran et vidéo des étapes ; c'est l
 | Champ introuvable dans `je renseigne les informations :` | le libellé du tableau doit correspondre exactement au `label` du champ à l'écran |
 | Test qui passe seul mais échoue en suite | dépendance à une donnée ou à un autre scénario ; rendre le scénario autonome |
 | Test instable | remplacer toute attente fixe par une assertion `expect(...)` ; vérifier qu'on attend bien l'élément final de la page |
+
+## 12. Chaîne POC : maquette DateBook + GitLab + pipeline
+
+Objectif : valider la chaîne complète en local, sans dépendre de la vraie DateBook. Une maquette reproduit les écrans couverts par les tests, un GitLab local héberge ce dépôt, et un pipeline lancé à la main exécute les tests contre la maquette.
+
+```
+┌──────────────────── docker compose (réseau poc-net) ────────────────────┐
+│  datebook (maquette)  ◄── tests ──  conteneur de job (image Playwright)  │
+│        :18090                               ▲ lancé par                 │
+│  gitlab (serveur, :8929)  ──── jobs ───►  gitlab-runner (executor docker)│
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+| Élément | Emplacement | Rôle |
+|---|---|---|
+| Maquette DateBook | `datebook-mock/` (Node/Express, image `poc/datebook-mock`) | reproduit connexion, accueil, menus, liste / création / détail de contrat, avec les mêmes libellés et attributs que DateBook. Données en mémoire, réinitialisées au redémarrage (contrat de référence #57 inclus) |
+| GitLab | `infra/gitlab/` (image `poc/gitlab-ce`, basée sur `gitlab/gitlab-ce`) | serveur GitLab allégé pour un poste de dev. N'exécute aucun job |
+| Runner | service `gitlab-runner` | conteneur séparé ; lance chaque job dans un conteneur jetable via le Docker de l'hôte, branché sur `poc-net` |
+| Provisionnement | `infra/provision/`, `infra/poc-up.sh` | crée le projet `root/poc-playwright`, la variable masquée `DATEBOOK_PASSWORD`, pousse ce dépôt, enregistre le runner |
+| Pipeline | `.gitlab-ci.yml` | lancement manuel uniquement ; un push ne déclenche rien |
+
+### Démarrer (Git Bash)
+
+```
+bash infra/poc-up.sh          # 1er lancement : 5 à 10 min. Idempotent : relancer pour repousser le code
+bash infra/poc-run-pipeline.sh                                  # lance le pipeline et attend le résultat
+bash infra/poc-run-pipeline.sh --url https://recette... --user x   # autre cible
+```
+
+- GitLab : http://localhost:8929, compte `root`, mot de passe `GITLAB_ROOT_PASSWORD` (défini dans `.env`).
+- Maquette : http://localhost:18090, compte `MOCK_USER` / `MOCK_PASSWORD` (définis dans `.env`).
+- Lancement depuis l'interface : projet `poc-playwright` > Build > Pipelines > **Run pipeline**. Les champs `DATEBOOK_URL` et `DATEBOOK_USER` sont pré-remplis avec la maquette. Pour une autre cible, ajouter aussi `DATEBOOK_PASSWORD` dans le formulaire.
+- Résultats : onglet **Tests** du pipeline (rapport JUnit) et artefacts du job (`playwright-report/index.html`, traces dans `test-results/`).
+- `infra/poc-up.sh` pousse l'état courant du poste (fichiers non ignorés, commités ou non) : relancez-le après une modification pour la tester dans le pipeline.
+
+### Paramètres (fichier `.env`, avant `poc-up.sh`)
+
+Les identifiants n'ont pas de valeur par défaut versionnée : copiez `.env.example` en `.env` et renseignez `MOCK_PASSWORD`, `GITLAB_ROOT_PASSWORD` et `POC_ADMIN_TOKEN` avec vos propres valeurs. `poc-up.sh` s'arrête avec un message clair si l'une manque.
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `DATEBOOK_PORT` | `18090` | port de la maquette sur le poste |
+| `MOCK_USER` / `MOCK_PASSWORD` | `poc` / *obligatoire* | compte de la maquette (et variable de projet `DATEBOOK_PASSWORD`) |
+| `GITLAB_ROOT_PASSWORD` | *obligatoire* | mot de passe root, pris en compte au **premier** démarrage seulement |
+| `GITLAB_VERSION` / `RUNNER_VERSION` | `latest` | versions des images GitLab et runner |
+| `POC_ADMIN_TOKEN` | *obligatoire* | jeton d'API de root utilisé par le provisionnement ; doit commencer par `glpat-` (ex. `glpat-` suivi de 20 caractères aléatoires) |
+
+Ces identifiants ne servent qu'au POC local. N'utilisez pas les identifiants de la vraie DateBook dans ce GitLab.
+
+### Arrêter / réinitialiser
+
+```
+docker compose stop                 # arrêt, données conservées
+docker compose down -v              # suppression complète (GitLab repart de zéro)
+```
+
+### Points d'attention
+
+- L'image `mcr.microsoft.com/playwright:vX.Y.Z-noble` du pipeline doit suivre la version de `@playwright/test` du `package-lock.json`.
+- La maquette ne couvre que les écrans testés. Un nouveau scénario sur un autre écran exige d'étendre `datebook-mock/server.js`, avec les libellés et attributs réels (voir `npm run extract:structure`).
+- `GITLAB_ROOT_PASSWORD` doit respecter la politique de GitLab : pas de mot courant (dont « gitlab »). Sinon le compte root n'est pas créé et `poc-up.sh` échoue (`Couldn't find User ... root`) ; corriger puis `docker compose down -v`.
+- Le runner a accès au Docker de l'hôte (socket monté) : acceptable en local, pas sur une machine partagée.

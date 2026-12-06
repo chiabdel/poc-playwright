@@ -1,0 +1,13 @@
+{
+  "name": "datebook-mock",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Maquette DateBook servant de cible aux tests E2E du POC",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}

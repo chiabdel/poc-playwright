@@ -1,0 +1,4 @@
+# Scripts exécutés dans des conteneurs Linux : fins de ligne LF obligatoires.
+*.sh text eol=lf
+*.rb text eol=lf
+Dockerfile text eol=lf
