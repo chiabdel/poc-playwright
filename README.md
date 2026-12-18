@@ -304,6 +304,8 @@ Le rapport HTML contient trace, capture d'écran et vidéo des étapes ; c'est l
 
 Objectif : valider la chaîne complète en local, sans dépendre de la vraie DateBook. Une maquette reproduit les écrans couverts par les tests, un GitLab local héberge ce dépôt, et un pipeline lancé à la main exécute les tests contre la maquette.
 
+Les scripts de `infra/` automatisent ce POC local ; ce n'est pas une configuration de production. Pour faire les mêmes étapes à la main, et pour ce qui reste à faire sur le GitLab de production, suivez [docs/TUTORIAL-CI-LOCALE.md](docs/TUTORIAL-CI-LOCALE.md).
+
 ```
 ┌──────────────────── docker compose (réseau poc-net) ────────────────────┐
 │  datebook (maquette)  ◄── tests ──  conteneur de job (image Playwright)  │
